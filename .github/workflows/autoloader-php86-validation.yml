@@ -1,0 +1,33 @@
+name: Autoloader PHP 8.6 validation
+on:
+  push:
+    branches: [codex/autoloader-php86-ci]
+permissions:
+  contents: read
+jobs:
+  autoloader:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.5', '8.6']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: gd, curl, iconv, json, mbstring, openssl, sodium
+          ini-values: opcache.enable_cli=0
+          coverage: none
+      - uses: ./.github/actions/composer-update
+        with:
+          php-version: ${{ matrix.php-version }}
+      - name: Replay seed 1797122938
+        if: matrix.php-version == '8.6'
+        run: vendor/bin/phpunit tests/system/Autoloader --colors=never --no-coverage --do-not-cache-result --order-by=random --random-order-seed=1797122938
+      - name: Run ten randomized Autoloader iterations
+        run: .github/scripts/run-random-tests.sh --component Autoloader --repeat 10
+        env:
+          TERM: xterm-256color

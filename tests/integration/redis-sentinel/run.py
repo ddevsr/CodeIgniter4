@@ -157,6 +157,16 @@ def run(driver, runtime, directory):
         with socket.create_connection(("127.0.0.1", http_port), 0.5):
             return True
 
+    def sentinel_sees_ready_replica(port):
+        # This topology has one replica. The raw reply lists alternating field names and values.
+        fields = redis(port, SENTINEL_ADMIN, "SENTINEL", "replicas", "ci4").splitlines()
+        replica = dict(zip(fields[::2], fields[1::2]))
+        return (
+            replica.get("port") == str(replica_port)
+            and replica.get("flags") == "slave"
+            and replica.get("master-link-status") == "ok"
+        )
+
     data_config = """\
 save ""
 user default off
@@ -207,6 +217,9 @@ sentinel failover-timeout ci4 12000
             redis(replica_port, DATA_ADMIN, "-n", "4", "HGET", "probe", "__ci_value") == "seed"
             and 'probe|s:4:"seed";' in redis(replica_port, DATA_ADMIN, "-n", "4", "GET", session_key)
             and redis(replica_port, DATA_ADMIN, "-n", "4", "EXISTS", session_key + ":lock") == "0"
+        ))
+        wait_for("all Sentinels to discover the healthy replica", lambda: all(
+            sentinel_sees_ready_replica(port) for port in sentinel_ports
         ))
         primary.kill()
         primary.wait(timeout=5)

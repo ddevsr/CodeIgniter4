@@ -99,7 +99,7 @@ final class SentinelResolverTest extends CIUnitTestCase
         $this->assertNull(SentinelResolver::isCurrent(
             $this->node('master'),
             ['service' => 'cache', 'hosts' => ['down:26379']],
-            static fn (): Client => throw new RuntimeException('Connection refused'),
+            static fn (): never => throw new RuntimeException('Connection refused'),
         ));
     }
 
@@ -108,7 +108,7 @@ final class SentinelResolverTest extends CIUnitTestCase
         $this->assertFalse(SentinelResolver::isCurrent(
             $this->node('slave'),
             ['service' => 'cache', 'hosts' => ['down:26379']],
-            static fn (): Client => self::fail('A replica cannot be reused.'),
+            fn (): never => $this->fail('A replica cannot be reused.'),
         ));
     }
 
@@ -148,7 +148,7 @@ final class SentinelResolverTest extends CIUnitTestCase
     /**
      * @param array<string, mixed> $settings
      */
-    #[DataProvider('invalidSettings')]
+    #[DataProvider('provideInvalidSettingsFailBeforeConnecting')]
     public function testInvalidSettingsFailBeforeConnecting(array $settings): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -161,16 +161,22 @@ final class SentinelResolverTest extends CIUnitTestCase
     /**
      * @return iterable<string, array{array<string, mixed>}>
      */
-    public static function invalidSettings(): iterable
+    public static function provideInvalidSettingsFailBeforeConnecting(): iterable
     {
         $valid = ['service' => 'cache', 'hosts' => ['one:26379']];
 
         yield 'no service' => [['service' => ' '] + $valid];
+
         yield 'no endpoints' => [['hosts' => []] + $valid];
+
         yield 'bad port' => [['hosts' => ['one:0']] + $valid];
+
         yield 'bad hostname' => [['hosts' => ['tcp://one:26379']] + $valid];
+
         yield 'no timeout' => [['timeout' => 0] + $valid];
+
         yield 'negative timeout' => [['timeout' => -1] + $valid];
+
         yield 'username without password' => [['username' => 'monitor'] + $valid];
     }
 

@@ -1,0 +1,58 @@
+name: Compare Redis Psalm
+on:
+  push:
+    branches: ['codex/psalm-redis-comparison']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: intl, json, mbstring, xml, mysqli, oci8, pgsql, sqlsrv, sqlite3
+          coverage: none
+      - uses: ./.github/actions/composer-update
+        with:
+          php-version: '8.3'
+      - name: Compare without Psalm cache
+        shell: bash
+        run: |
+          base=3ae30895c348a5139f37489151b8cb6287fa9b47
+          feature=3356000ad029804453919b8f20c42e793bcdda8f
+          git diff --exit-code "$base" "$feature" -- composer.json utils/composer.json psalm.xml psalm-baseline.xml
+          php -v
+          utils/vendor/bin/psalm --version
+          package_versions() {
+            jq -r '(.packages + .["packages-dev"])[] | "\(.name) \(.version)"' "$1" | LC_ALL=C sort
+          }
+          for lock in composer.lock utils/composer.lock; do
+            echo "$lock"
+            package_versions "$lock" | sha256sum
+          done
+          root_hash=$(package_versions composer.lock | sha256sum | cut -d ' ' -f1)
+          utils_hash=$(package_versions utils/composer.lock | sha256sum | cut -d ' ' -f1)
+          if [[ "$root_hash" == e21739391efdc49438e9ce6f345178e56e6687729492edf495a84c025595fc1c && "$utils_hash" == ea4eaa5517bed640d022789235eddc6ecb9b2d4e04cc9dfa21ebdc136e927276 ]]; then
+            echo "Both package/version lists match the original failed run."
+          else
+            echo "::warning::Resolved package versions differ from the original failed run."
+          fi
+          for ref in "$base" "$feature"; do
+            git switch --detach "$ref"
+            composer dump-autoload --no-interaction --no-scripts
+            composer dump-autoload --working-dir=utils --no-interaction --no-scripts
+            test "$root_hash" = "$(package_versions composer.lock | sha256sum | cut -d ' ' -f1)"
+            test "$utils_hash" = "$(package_versions utils/composer.lock | sha256sum | cut -d ' ' -f1)"
+            echo "::group::Psalm $ref"
+            status=0
+            utils/vendor/bin/psalm --no-cache --no-progress --output-format=console || status=$?
+            echo "Psalm exit code for $ref: $status"
+            echo "::endgroup::"
+            echo "$ref Psalm exit code $status" >> "$GITHUB_STEP_SUMMARY"
+          done

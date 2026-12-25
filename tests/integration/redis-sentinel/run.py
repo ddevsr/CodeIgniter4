@@ -1,16 +1,19 @@
 """Exercise the published CI4 worker entry point against a live Sentinel quorum."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
@@ -40,6 +43,48 @@ def loopback_ports(count):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             sock.bind(("127.0.0.1", 0))
         return [sock.getsockname()[1] for sock in sockets]
+
+
+class RedisRelay(socketserver.ThreadingTCPServer):
+    """Drop the reply to a single named increment after Redis has executed it."""
+
+    daemon_threads = True
+
+    def __init__(self, target_port):
+        super().__init__(("127.0.0.1", 0), RedisRelayHandler)
+        self.target_port = target_port
+        self.dropped_replies = []
+
+
+class RedisRelayHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        marker = b"\r\ninterrupted-counter\r\n"
+        recent_request = b""
+        interrupted = False
+        reply = b""
+        with (
+            suppress(ConnectionResetError, BrokenPipeError),
+            socket.create_connection(("127.0.0.1", self.server.target_port), timeout=3) as redis,
+        ):
+            redis.settimeout(None)
+            while True:
+                readable, _, _ = select.select([self.request, redis], [], [])
+                for source in readable:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    if source is self.request:
+                        request = recent_request + data
+                        interrupted |= marker in request
+                        recent_request = request[-len(marker):]
+                        redis.sendall(data)
+                    elif interrupted:
+                        reply += data
+                        if b"\r\n" in reply:
+                            self.server.dropped_replies.append(reply)
+                            return
+                    else:
+                        self.request.sendall(data)
 
 
 def replace_config(path, pattern, replacement):
@@ -115,6 +160,8 @@ def run(driver, runtime, directory):
     primary_port, replica_port, *remaining = loopback_ports(6)
     sentinel_ports = remaining[:3]
     http_port = remaining[3]
+    relay = RedisRelay(replica_port)
+    announced_port = relay.server_address[1]
     make_app(directory, driver, sentinel_ports, http_port, franken.parent)
 
     processes = []
@@ -149,8 +196,9 @@ def run(driver, runtime, directory):
                 result = json.load(response)
         except HTTPError as error:
             raise RuntimeError(f"{phase} returned HTTP {error.code}: {error.read(2000)!r}") from error
-        assert result["mode"] is True and result["sapi"] == "frankenphp", result
-        assert result["sameCache"] is True and result["saved"] is True, result
+        if phase != "interrupt":
+            assert result["mode"] is True and result["sapi"] == "frankenphp", result
+            assert result["sameCache"] is True and result["saved"] is True, result
         return result
 
     def worker_ready():
@@ -162,7 +210,7 @@ def run(driver, runtime, directory):
         fields = redis(port, SENTINEL_ADMIN, "SENTINEL", "replicas", "ci4").splitlines()
         replica = dict(zip(fields[::2], fields[1::2]))
         return (
-            replica.get("port") == str(replica_port)
+            replica.get("port") == str(announced_port)
             and replica.get("flags") == "slave"
             and replica.get("master-link-status") == "ok"
         )
@@ -187,11 +235,13 @@ sentinel auth-pass ci4 data-ops-pass
 sentinel down-after-milliseconds ci4 1500
 sentinel failover-timeout ci4 12000
 """
+    relay_thread = threading.Thread(target=relay.serve_forever, daemon=True)
+    relay_thread.start()
     try:
         primary = node(primary_port, data_config + "dbfilename primary.rdb\n")
-        node(replica_port, data_config + f"dbfilename replica.rdb\nreplicaof 127.0.0.1 {primary_port}\n")
-        for port in sentinel_ports:
-            node(port, sentinel_config, sentinel=True)
+        node(replica_port, data_config + f"dbfilename replica.rdb\nreplicaof 127.0.0.1 {primary_port}\n"
+             f"replica-announce-ip 127.0.0.1\nreplica-announce-port {announced_port}\n")
+        sentinels = [node(port, sentinel_config, sentinel=True) for port in sentinel_ports]
 
         wait_for("replication", lambda: "master_link_status:up" in redis(replica_port, DATA_ADMIN, "INFO", "replication"))
         wait_for("three-Sentinel quorum", lambda: all(
@@ -225,19 +275,36 @@ sentinel failover-timeout ci4 12000
         primary.wait(timeout=5)
         wait_for("automatic promotion", lambda: all(
             redis(port, SENTINEL_ADMIN, "SENTINEL", "get-master-addr-by-name", "ci4").splitlines()
-            == ["127.0.0.1", str(replica_port)] for port in sentinel_ports
+            == ["127.0.0.1", str(announced_port)] for port in sentinel_ports
         ))
         for phase, previous in (("recovered", "seed"), ("verified", "recovered")):
             result = call(phase)
             assert result["worker"] == seeded["worker"] and result["sessionId"] == seeded["sessionId"], result
             assert result["cache"] == previous and result["session"] == previous, result
 
-        print(f"{driver}: ACL identities verified and cache/session recovered in the same worker", flush=True)
+        interrupted = call("interrupt")
+        assert interrupted == {"worker": seeded["worker"], "interrupted": True}, interrupted
+        assert relay.dropped_replies == [b":1\r\n"], relay.dropped_replies
+        after_interrupt = call("after-interrupt")
+        assert after_interrupt["worker"] == seeded["worker"] and after_interrupt["sessionId"] == seeded["sessionId"], after_interrupt
+        assert after_interrupt["cache"] == "verified" and after_interrupt["session"] == "verified", after_interrupt
+        assert redis(replica_port, DATA_ADMIN, "-n", "4", "HGET", "interrupted-counter", "__ci_value") == "1"
+
+        for sentinel in sentinels:
+            sentinel.kill()
+            sentinel.wait(timeout=5)
+        outage = call("sentinel-outage")
+        assert outage["worker"] == seeded["worker"] and outage["sessionId"] == seeded["sessionId"], outage
+        assert outage["cache"] == "after-interrupt" and outage["session"] == "after-interrupt", outage
+
+        print(f"{driver}: ACL, failover, interrupted increment, and Sentinel-only outage passed", flush=True)
     finally:
         for process in reversed(processes):
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=5)
+        relay.shutdown()
+        relay.server_close()
 
 
 if __name__ == "__main__":

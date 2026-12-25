@@ -94,6 +94,24 @@ final class SentinelResolverTest extends CIUnitTestCase
         ));
     }
 
+    public function testPrimaryAddressIsUnknownWhenSentinelIsUnavailable(): void
+    {
+        $this->assertNull(SentinelResolver::isCurrent(
+            $this->node('master'),
+            ['service' => 'cache', 'hosts' => ['down:26379']],
+            static fn (): Client => throw new RuntimeException('Connection refused'),
+        ));
+    }
+
+    public function testReplicaCannotBeReusedWhenSentinelIsUnavailable(): void
+    {
+        $this->assertFalse(SentinelResolver::isCurrent(
+            $this->node('slave'),
+            ['service' => 'cache', 'hosts' => ['down:26379']],
+            static fn (): Client => self::fail('A replica cannot be reused.'),
+        ));
+    }
+
     public function testEachEndpointTriedOnceWithoutInheritingRedisPassword(): void
     {
         $config = [

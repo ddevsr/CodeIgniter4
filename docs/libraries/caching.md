@@ -505,6 +505,9 @@ If discovery fails at initialization, the cache factory tries the configured bac
 It never uses a fixed Redis host as a fallback. An interrupted operation can fail during promotion.
 CodeIgniter discovers the primary again on reconnection without replaying the command.
 In Worker Mode, the handler checks the server's role and the address reported by Sentinel before reusing the connection.
+If no Sentinel returns an address, the worker can continue using a reachable
+server that still reports itself as primary. Opening a new connection still
+requires successful Sentinel discovery.
 
 ### Predis Caching
 

@@ -348,7 +348,7 @@ class PredisHandler extends BaseHandler implements LockStoreProviderInterface
     {
         try {
             if (isset($this->config['sentinel'])) {
-                return SentinelResolver::isCurrent($this->redis, $this->config['sentinel'], $this->connect(...));
+                return SentinelResolver::isCurrent($this->redis, $this->config['sentinel'], $this->connect(...)) !== false;
             }
 
             $result = $this->redis->ping();

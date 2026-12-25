@@ -64,11 +64,12 @@ final class SentinelResolver
 
     /**
      * A promoted replica may be published before the former primary is demoted.
+     * A null result means the server still reports primary but Sentinel could not verify its address.
      *
      * @param array<string, mixed> $sentinel
      * @param callable(array<string, mixed>, bool): (Client|Redis) $connect
      */
-    public static function isCurrent(Client|Redis $client, #[SensitiveParameter] array $sentinel, callable $connect): bool
+    public static function isCurrent(Client|Redis $client, #[SensitiveParameter] array $sentinel, callable $connect): ?bool
     {
         if (! self::isPrimary($client)) {
             return false;
@@ -86,7 +87,7 @@ final class SentinelResolver
             return $parameters->host === $host && (int) $parameters->port === $port;
         }
 
-        return false;
+        return null;
     }
 
     /**

@@ -64,7 +64,9 @@ exclude `@DatabaseLive` group. This will make the tests run quite a bit faster.
 The [Redis Sentinel workflow](../.github/workflows/test-redis-sentinel.yml) runs
 live FrankenPHP tests for the PhpRedis and Predis cache handlers. Each test
 checks separate ACL identities for Redis and Sentinel, then stops the primary
-and checks cache and session recovery in the same worker.
+and checks cache and session recovery in the same worker. They also check that
+an increment is applied once when its reply is lost, and that an existing
+primary connection remains usable during a Sentinel-only outage.
 
 On Windows with Python 3, PowerShell 7, and the project's Composer dependencies
 installed, run either job locally from the repository root. The script downloads

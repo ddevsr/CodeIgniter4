@@ -199,7 +199,7 @@ class RedisHandler extends BaseHandler
 
             try {
                 $usable = isset($this->savePath['sentinel'])
-                    ? PhpRedisConnection::isCurrent($redis, $this->savePath['sentinel'])
+                    ? PhpRedisConnection::isCurrent($redis, $this->savePath['sentinel']) !== false
                     : in_array($redis->ping(), [true, '+PONG'], true);
 
                 if ($usable) {

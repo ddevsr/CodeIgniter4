@@ -835,8 +835,10 @@ public array $redis = [
 ];
 ```
 
-Sessions and locks use the verified primary. If no Sentinel can identify a usable primary,
-the session handler logs the failure and returns `false` from `open()`.
+Sessions and locks use the Redis primary. If no Sentinel returns an address, a
+worker can reuse an existing connection to a server that still reports itself
+as primary. If a new connection is needed and discovery fails, the session
+handler logs the failure and returns `false` from `open()`.
 An interrupted session write is never replayed on a different server.
 
 ### MemcachedHandler Driver

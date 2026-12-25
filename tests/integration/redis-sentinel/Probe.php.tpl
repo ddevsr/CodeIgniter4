@@ -11,7 +11,9 @@ use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\Session\Handlers\RedisHandler;
 use Config\Cache;
 use Config\Session;
+use Predis\CommunicationException;
 use Psr\Log\NullLogger;
+use RedisException;
 
 /**
  * Test route copied into the temporary Worker Mode application.
@@ -24,9 +26,20 @@ final class Probe extends BaseController
         static $originalCache;
 
         $cache          = service('cache');
-        $session        = service('session');
         $workerToken   ??= bin2hex(random_bytes(12));
         $originalCache ??= $cache;
+
+        if ($phase === 'interrupt') {
+            try {
+                $cache->increment('interrupted-counter');
+            } catch (RedisException|CommunicationException) {
+                return $this->response->setJSON(['worker' => $workerToken, 'interrupted' => true]);
+            }
+
+            return $this->response->setJSON(['worker' => $workerToken, 'interrupted' => false]);
+        }
+
+        $session        = service('session');
         $cacheValue     = $cache->get('probe');
         $sessionValue   = $session->get('probe');
         $rejected       = [];

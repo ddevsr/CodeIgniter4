@@ -363,7 +363,7 @@ class RedisHandler extends BaseHandler implements LockStoreProviderInterface
 
         try {
             if (isset($this->config['sentinel'])) {
-                return PhpRedisConnection::isCurrent($this->redis, $this->config['sentinel']);
+                return PhpRedisConnection::isCurrent($this->redis, $this->config['sentinel']) !== false;
             }
 
             $result = $this->redis->ping();

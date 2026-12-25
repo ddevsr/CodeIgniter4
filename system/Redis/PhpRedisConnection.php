@@ -45,7 +45,7 @@ final class PhpRedisConnection
     /**
      * @param array<string, mixed> $sentinel
      */
-    public static function isCurrent(Redis $client, #[SensitiveParameter] array $sentinel): bool
+    public static function isCurrent(Redis $client, #[SensitiveParameter] array $sentinel): ?bool
     {
         return SentinelResolver::isCurrent($client, $sentinel, self::open(...));
     }

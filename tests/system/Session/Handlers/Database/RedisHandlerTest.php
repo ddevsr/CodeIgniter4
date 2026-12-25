@@ -18,6 +18,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\TestLogger;
 use Config\Logger as LoggerConfig;
 use Config\Session as SessionConfig;
+use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -37,7 +38,7 @@ final class RedisHandlerTest extends CIUnitTestCase
     private string $userIpAddress   = '127.0.0.1';
 
     /**
-     * @param array<string, bool|int|string|null> $options Replace values for `Config\Session`.
+     * @param array<string, array<string, mixed>|bool|int|string|null> $options Replace values for `Config\Session`.
      */
     protected function getInstance($options = []): RedisHandler
     {
@@ -334,6 +335,53 @@ final class RedisHandlerTest extends CIUnitTestCase
                 ],
             ],
         ];
+    }
+
+    public function testRedisArrayReplacesSavePathAndIsolatesDatabases(): void
+    {
+        $options = [
+            'savePath' => '',
+            'redis'    => ['host' => '127.0.0.1', 'prefix' => 'array-test:', 'database' => 1],
+        ];
+        $handler = $this->getInstance($options);
+        $this->assertTrue($handler->open('', $this->sessionName));
+        $this->assertTrue($handler->write('example', 'session data'));
+        $this->assertTrue($handler->close());
+
+        $redis = $this->getPrivateProperty($handler, 'redis');
+
+        try {
+            $this->assertSame('session data', $redis->get('array-test:example'));
+            $this->assertGreaterThan(0, $redis->ttl('array-test:example'));
+            $this->assertSame(0, $redis->exists('array-test:example:lock'));
+
+            $options['redis']['database'] = 0;
+            $other                        = $this->getInstance($options);
+            $this->assertTrue($other->open('', $this->sessionName));
+            $this->assertNotSame($redis, $this->getPrivateProperty($other, 'redis'));
+            $this->assertFalse($other->validateId('example'));
+            $this->assertTrue($other->close());
+        } finally {
+            $redis->del('array-test:example');
+        }
+    }
+
+    public function testInvalidSentinelSettingsDoNotFallBackToSavePath(): void
+    {
+        $handler = $this->getInstance(['redis' => ['sentinel' => []]]);
+        $this->expectException(InvalidArgumentException::class);
+        $handler->open($this->sessionSavePath, $this->sessionName);
+    }
+
+    public function testSessionFailsWhenEndpointIsNotASentinel(): void
+    {
+        $handler = $this->getInstance(['redis' => ['sentinel' => [
+            'service' => 'sessions',
+            'hosts'   => ['127.0.0.1:6379'],
+        ]]]);
+
+        $this->assertFalse($handler->open($this->sessionSavePath, $this->sessionName));
+        $this->assertFalse($handler->write('example', 'value'));
     }
 
     public function testConnectionReuse(): void

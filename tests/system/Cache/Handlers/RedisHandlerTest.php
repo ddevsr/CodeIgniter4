@@ -61,6 +61,17 @@ final class RedisHandlerTest extends AbstractHandlerTestCase
         $this->assertInstanceOf(RedisHandler::class, $this->handler);
     }
 
+    public function testSentinelFailureUsesBackupInsteadOfStandaloneHost(): void
+    {
+        $this->config->redis['sentinel'] = [
+            'service' => 'cache',
+            'hosts'   => ['127.0.0.1:6379'],
+        ];
+
+        $handler = CacheFactory::getHandler($this->config, 'redis', 'dummy');
+        $this->assertInstanceOf(DummyHandler::class, $handler);
+    }
+
     public function testDestruct(): void
     {
         $this->handler = CacheFactory::getHandler($this->config, 'redis');

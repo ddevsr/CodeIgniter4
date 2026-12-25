@@ -59,6 +59,23 @@ More details on a test database setup are in the
 If you want to run the tests without using live database you can
 exclude `@DatabaseLive` group. This will make the tests run quite a bit faster.
 
+## Redis Sentinel in Worker Mode
+
+The [Redis Sentinel workflow](../.github/workflows/test-redis-sentinel.yml) runs
+live FrankenPHP tests for the PhpRedis and Predis cache handlers. Each test
+checks separate ACL identities for Redis and Sentinel, then stops the primary
+and checks cache and session recovery in the same worker.
+
+On Windows with Python 3, PowerShell 7, and the project's Composer dependencies
+installed, run either job locally from the repository root. The script downloads
+the pinned test runtimes into a temporary directory and binds the services to
+loopback.
+
+```powershell
+./tests/integration/redis-sentinel/run.ps1 -Handler redis
+./tests/integration/redis-sentinel/run.ps1 -Handler predis
+```
+
 ## Groups
 
 Each test class that we are running should belong to at least one

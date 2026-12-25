@@ -426,7 +426,7 @@ For more information on WinCache, please see [https://www.php.net/wincache](http
 
 Redis is an in-memory key-value store which can operate in LRU cache mode. To use it, you need the [Redis server and phpredis PHP extension](https://github.com/phpredis/phpredis).
 
-Config options to connect to the Redis server are stored in the cache configuration file. Available options are:
+Configure the Redis server in **app/Config/Cache.php**. For a standalone server, use the following settings.
 
 ```php
 <?php
@@ -444,7 +444,7 @@ class Cache extends BaseConfig
      *     host?: string,
      *     password?: string|null,
      *     port?: int,
-     *     timeout?: int,
+     *     timeout?: float|int,
      *     async?: bool,
      *     persistent?: bool,
      *     database?: int
@@ -465,6 +465,46 @@ class Cache extends BaseConfig
 ```
 
 For more information on Redis, please see [https://redis.io](https://redis.io).
+
+#### Redis Sentinel
+
+!!! success "Available from version 4.8.0"
+
+Both the `redis` and `predis` handlers can use [Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)
+to find the primary for a named service. This works with a primary and its replicas. Sharded Redis Cluster uses a different protocol.
+
+Set the `sentinel` key in `Config\Cache::$redis` to enable discovery. Replace the example credentials with your own.
+
+```php
+public array $redis = [
+    'username' => 'cache-user',
+    'password' => 'redis-password',
+    'database' => 0,
+    'timeout'  => 2.0,
+    'sentinel' => [
+        'service'  => 'mymaster',
+        'hosts'    => ['sentinel1:26379', 'sentinel2:26379', 'sentinel3:26379'],
+        'username' => 'sentinel-user',
+        'password' => 'sentinel-password',
+        'timeout'  => 1.0,
+    ],
+];
+```
+
+The outer credentials apply to Redis. The nested credentials apply to all listed Sentinels.
+For either connection, omit `username` for password-only authentication or omit both credentials for no authentication.
+Sentinel never inherits the Redis credentials. For TLS, set `'scheme' => 'tls'` separately for each connection that needs it.
+
+Use the service name from `sentinel monitor`. Specify each endpoint as `host:port`, enclosing IPv6 addresses in brackets.
+The Sentinel timeout defaults to one second and applies to connection and read operations.
+The Sentinel account needs permission to run `SENTINEL get-master-addr-by-name`. The Redis account needs
+`ROLE` in addition to its usual commands. The handler checks each Sentinel once per discovery attempt until
+it finds a verified primary. All reads, writes and locks use that primary.
+
+If discovery fails at initialization, the cache factory tries the configured backup handler.
+It never uses a fixed Redis host as a fallback. An interrupted operation can fail during promotion.
+CodeIgniter discovers the primary again on reconnection without replaying the command.
+In Worker Mode, the handler checks the server's role and the address reported by Sentinel before reusing the connection.
 
 ### Predis Caching
 

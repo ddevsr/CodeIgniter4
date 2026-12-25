@@ -15,6 +15,7 @@ namespace CodeIgniter\Session;
 
 use CodeIgniter\Cookie\Cookie;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Session\Handlers\RedisHandler;
 use Config\Cookie as CookieConfig;
 use Config\Session as SessionConfig;
 use Override;
@@ -184,7 +185,9 @@ class Session implements SessionInterface
             ini_set('session.gc_maxlifetime', (string) $this->config->expiration);
         }
 
-        if ($this->config->savePath !== '') {
+        if ($this->driver instanceof RedisHandler && (get_object_vars($this->config)['redis'] ?? []) !== []) {
+            ini_set('session.save_path', '');
+        } elseif ($this->config->savePath !== '') {
             ini_set('session.save_path', $this->config->savePath);
         }
 

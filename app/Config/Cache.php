@@ -112,15 +112,20 @@ class Cache extends BaseConfig
      *
      * Your Redis server can be specified below, if you are using
      * the Redis or Predis drivers.
+     * To discover the primary, add 'sentinel' with a service name and
+     * a list of hosts. Its credentials are independent of Redis.
      *
      * @var array{
      *     host?: string,
+     *     username?: string|null,
      *     password?: string|null,
      *     port?: int,
-     *     timeout?: int,
+     *     timeout?: float|int,
      *     async?: bool,
      *     persistent?: bool,
-     *     database?: int
+     *     database?: int,
+     *     scheme?: string,
+     *     sentinel?: array{service: string, hosts: list<string>, username?: string|null, password?: string|null, timeout?: float|int, scheme?: string}
      * }
      */
     public array $redis = [

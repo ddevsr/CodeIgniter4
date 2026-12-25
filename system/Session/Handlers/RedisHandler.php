@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace CodeIgniter\Session\Handlers;
 
+use CodeIgniter\Exceptions\CriticalError;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Redis\PhpRedisConnection;
 use CodeIgniter\Session\Exceptions\SessionException;
 use CodeIgniter\Session\PersistsConnection;
 use Config\Session as SessionConfig;
@@ -77,6 +79,8 @@ class RedisHandler extends BaseHandler
      */
     private int $lockMaxRetries = 300;
 
+    private bool $useRedisConfig = false;
+
     /**
      * @param string $ipAddress User's IP address.
      *
@@ -94,7 +98,16 @@ class RedisHandler extends BaseHandler
         // Add session cookie name for multiple session cookies.
         $this->keyPrefix .= $config->cookieName . ':';
 
-        $this->setSavePath();
+        // Applications upgraded from an earlier release may lack the property.
+        $redis = get_object_vars($config)['redis'] ?? [];
+
+        if ($redis !== []) {
+            $this->useRedisConfig = true;
+            $this->savePath       = $redis;
+            $this->keyPrefix      = $redis['prefix'] ?? $this->keyPrefix;
+        } else {
+            $this->setSavePath();
+        }
 
         if ($this->matchIP === true) {
             $this->keyPrefix .= $this->ipAddress . ':';
@@ -185,16 +198,38 @@ class RedisHandler extends BaseHandler
             $redis = $this->getPersistentConnection();
 
             try {
-                $pingReply = $redis->ping();
+                $usable = isset($this->savePath['sentinel'])
+                    ? PhpRedisConnection::isCurrent($redis, $this->savePath['sentinel'])
+                    : in_array($redis->ping(), [true, '+PONG'], true);
 
-                if (in_array($pingReply, [true, '+PONG'], true)) {
+                if ($usable) {
                     $this->redis = $redis;
 
                     return true;
                 }
             } catch (RedisException) {
-                $this->setPersistentConnection(null);
+                // Drop the failed connection before trying another one.
             }
+
+            $this->setPersistentConnection(null);
+        }
+
+        if ($this->useRedisConfig) {
+            $this->redis   = null;
+            $this->lockKey = null;
+            $this->lock    = false;
+
+            try {
+                $this->redis = PhpRedisConnection::connect($this->savePath);
+            } catch (CriticalError $e) {
+                $this->logger->error('Session: ' . $e->getMessage());
+
+                return false;
+            }
+
+            $this->setPersistentConnection($this->redis);
+
+            return true;
         }
 
         $redis = new Redis();

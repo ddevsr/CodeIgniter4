@@ -18,13 +18,18 @@ use CodeIgniter\Cache\LockStoreProviderInterface;
 use CodeIgniter\Cache\LockStores\PredisLockStore;
 use CodeIgniter\Exceptions\CriticalError;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Redis\SentinelResolver;
 use Config\Cache;
 use Exception;
 use Override;
 use Predis\Client;
 use Predis\Collection\Iterator\Keyspace;
+use Predis\Command\RawCommand;
+use Predis\Connection\Parameters;
+use Predis\Connection\StreamConnection;
 use Predis\Response\ServerException;
 use Predis\Response\Status;
+use SensitiveParameter;
 
 /**
  * Predis cache handler
@@ -62,11 +67,13 @@ class PredisHandler extends BaseHandler implements LockStoreProviderInterface
      * @var array{
      *   scheme: string,
      *   host: string,
+     *   username?: string|null,
+     *   sentinel?: array<string, mixed>,
      *   password: string|null,
      *   port: int,
      *   async: bool,
      *   persistent: bool,
-     *   timeout: int
+     *   timeout: float|int
      * }
      */
     protected $config = [
@@ -101,6 +108,13 @@ class PredisHandler extends BaseHandler implements LockStoreProviderInterface
     #[Override]
     public function initialize(): void
     {
+        if (array_key_exists('sentinel', $this->config)) {
+            $this->lockStore = null;
+            $this->redis     = SentinelResolver::connect($this->config, $this->connect(...));
+
+            return;
+        }
+
         try {
             $this->redis     = new Client($this->config, ['prefix' => $this->prefix]);
             $this->lockStore = null;
@@ -108,6 +122,50 @@ class PredisHandler extends BaseHandler implements LockStoreProviderInterface
         } catch (Exception $e) {
             throw new CriticalError('Cache: Predis connection refused (' . $e->getMessage() . ').', $e->getCode(), $e);
         }
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function connect(#[SensitiveParameter] array $config, bool $sentinel): Client
+    {
+        // Use a single node and explicit AUTH. HELLO fallback can lose the ACL username.
+        $parameters = array_intersect_key($config, array_flip(['host', 'port', 'scheme', 'timeout', 'read_write_timeout', 'ssl']));
+
+        if (($config['persistent'] ?? false) === true) {
+            $parameters['persistent'] = hash('sha256', serialize($config));
+        }
+
+        // Predis normally reopens the same socket on the next command. The
+        // handler must rediscover the primary before opening another socket.
+        $connection = new class (new Parameters($parameters)) extends StreamConnection {
+            private bool $opened = false;
+
+            #[Override]
+            public function connect(): void
+            {
+                if ($this->opened && ! $this->isConnected()) {
+                    $this->onConnectionError('The Redis primary must be rediscovered.');
+                }
+
+                parent::connect();
+                $this->opened = true;
+            }
+        };
+
+        if (isset($config['password'])) {
+            $auth = isset($config['username']) ? [$config['username'], $config['password']] : [$config['password']];
+            $connection->addConnectCommand(new RawCommand('AUTH', $auth));
+        }
+
+        if (! $sentinel && isset($config['database'])) {
+            $connection->addConnectCommand(new RawCommand('SELECT', [$config['database']]));
+        }
+
+        $client = new Client($connection, $sentinel ? [] : ['prefix' => $this->prefix]);
+        $client->connect();
+
+        return $client;
     }
 
     #[Override]
@@ -289,6 +347,10 @@ class PredisHandler extends BaseHandler implements LockStoreProviderInterface
     public function ping(): bool
     {
         try {
+            if (isset($this->config['sentinel'])) {
+                return SentinelResolver::isCurrent($this->redis, $this->config['sentinel'], $this->connect(...));
+            }
+
             $result = $this->redis->ping();
 
             if (is_object($result)) {

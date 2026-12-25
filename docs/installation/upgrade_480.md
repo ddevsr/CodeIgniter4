@@ -270,6 +270,9 @@ The following files received significant changes (including deprecations or visu
 
 #### Config
 
+- **app/Config/Cache.php**
+    - To enable [Redis Sentinel](../libraries/caching.md#redis-sentinel), add a `sentinel` entry to `$redis`. Existing standalone settings continue to work.
+
 - **app/Config/Exceptions.php**  
     - Added `$diagnosticValues` to choose which query, form, and cookie values the detailed HTML error page shows.
 
@@ -296,6 +299,9 @@ The following files received significant changes (including deprecations or visu
 
 - **app/Config/Security.php**  
     - `Config\Security::$csrfFetchMetadata` and `Config\Security::$csrfFetchMetadataRejectSameSite` were added for Fetch Metadata based CSRF protection.
+
+- **app/Config/Session.php**
+    - To use [Redis session settings](../libraries/sessions.md#redis-session-settings), add `public array $redis = [];` and populate it with the connection settings. An empty or missing array preserves `$savePath`.
 
 #### Error Views
 

@@ -17,6 +17,7 @@ use CodeIgniter\Config\Factories;
 use CodeIgniter\Config\Services;
 use CodeIgniter\Cookie\Exceptions\CookieException;
 use CodeIgniter\Session\Handlers\FileHandler;
+use CodeIgniter\Session\Handlers\RedisHandler;
 use CodeIgniter\Superglobals;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Mock\MockSession;
@@ -75,6 +76,46 @@ final class SessionTest extends CIUnitTestCase
         $session->setLogger(new TestLogger(new LoggerConfig()));
 
         return $session;
+    }
+
+    public function testRedisArrayDoesNotExposeIgnoredSavePath(): void
+    {
+        $config           = new SessionConfig();
+        $config->driver   = RedisHandler::class;
+        $config->savePath = 'tcp://unused:6379?auth=ignored';
+        $config->redis    = ['host' => 'redis.internal'];
+
+        $session = new MockSession(new RedisHandler($config, '127.0.0.1'), $config);
+        $session->setLogger(new TestLogger(new LoggerConfig()));
+        $session->start();
+
+        $this->assertSame('', ini_get('session.save_path'));
+    }
+
+    public function testLegacyRedisConfigKeepsSavePath(): void
+    {
+        $config           = new SessionConfig();
+        $config->driver   = RedisHandler::class;
+        $config->savePath = 'tcp://localhost:6379';
+        unset($config->redis);
+
+        $session = new MockSession(new RedisHandler($config, '127.0.0.1'), $config);
+        $session->setLogger(new TestLogger(new LoggerConfig()));
+        $session->start();
+
+        $this->assertSame($config->savePath, ini_get('session.save_path'));
+    }
+
+    public function testFileDriverIgnoresRedisArray(): void
+    {
+        $config        = new SessionConfig();
+        $config->redis = ['host' => 'redis.internal'];
+
+        $session = new MockSession(new FileHandler($config, '127.0.0.1'), $config);
+        $session->setLogger(new TestLogger(new LoggerConfig()));
+        $session->start();
+
+        $this->assertSame($config->savePath, ini_get('session.save_path'));
     }
 
     public function testSessionSetsRegenerateTime(): void

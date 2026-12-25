@@ -56,9 +56,28 @@ class Session extends BaseConfig
      * For the 'database' driver, it's a table name.
      * Please read up the manual for the format with other session drivers.
      *
-     * IMPORTANT: You are REQUIRED to set a valid save path!
+     * Required unless the Redis driver uses the $redis settings below.
      */
     public string $savePath = WRITEPATH . 'session';
+
+    /**
+     * Redis connection settings. A non-empty array replaces $savePath for
+     * Redis sessions. Use a host or configure Sentinel to find the primary.
+     *
+     * @var array{
+     *     host?: string,
+     *     port?: int,
+     *     username?: string|null,
+     *     password?: string|null,
+     *     database?: int,
+     *     timeout?: float|int,
+     *     persistent?: bool,
+     *     prefix?: string,
+     *     scheme?: string,
+     *     sentinel?: array{service: string, hosts: list<string>, username?: string|null, password?: string|null, timeout?: float|int, scheme?: string}
+     * }
+     */
+    public array $redis = [];
 
     /**
      * --------------------------------------------------------------------------

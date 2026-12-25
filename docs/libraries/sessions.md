@@ -532,6 +532,7 @@ You'll find the following Session-related preferences in your **app/Config/Sessi
 | **cookieName** | ci_session | [A-Za-z_-] characters only | The name used for the session cookie. |
 | **expiration** | 7200 (2 hours) | Time in seconds (integer) | The number of seconds you would like the session to last. If you would like a non-expiring session (until browser is closed), set the value to zero: 0 |
 | **savePath** | WRITEPATH . 'session' | None | Specifies the storage location, which depends on the driver being used. |
+| **redis** | `[]` | Array | [Redis session settings](#redis-session-settings) for standalone Redis or Sentinel. A populated array overrides `$savePath` for Redis sessions. |
 | **matchIP** | false | true/false (boolean) | Whether to validate the user's IP address when reading the session cookie. Note that some ISPs dynamically change the IP, so if you want a non-expiring session you will likely set this to false. |
 | **timeToUpdate** | 300 | Time in seconds (integer) | This option controls how often the session class will regenerate itself and create a new session ID. Setting it to 0 will disable session ID regeneration. |
 | **regenerateDestroy** | false | true/false (boolean) | Whether to destroy session data associated with the old session ID when auto-regenerating the session ID. When set to false, the data will be later deleted by the garbage collector. |
@@ -758,7 +759,8 @@ The downside is that it is not as ubiquitous as relational databases and require
 
 #### Configure RedisHandler
 
-Just as with the 'FileHandler' and 'DatabaseHandler' drivers, you must also configure the storage location for your sessions via the `$savePath` setting. The format here is a bit different and complicated. It is best explained by the *phpredis* extension's README file, so we'll simply give a link to it:
+Configure the Redis connection using `$savePath` or the [Redis settings array](#redis-session-settings) in **app/Config/Session.php**.
+The *phpredis* extension's README describes the `$savePath` format:
 
 <https://github.com/phpredis/phpredis>
 
@@ -795,6 +797,47 @@ public string $savePath = 'tcp://localhost:6379?auth[user]=username&auth[pass]=p
 
 !!! note "Note"
     Starting with v4.5.0, the interval time for acquiring locks (`$lockRetryInterval`) and the number of retries (`$lockMaxRetries`) are configurable.
+
+#### Redis Session Settings
+
+!!! success "Available from version 4.8.0"
+
+With the Redis session driver, a non-empty `Config\Session::$redis` array replaces the entire `$savePath` setting.
+An empty or missing array keeps the existing `$savePath` behavior. Other session drivers ignore `$redis`.
+For a standalone Redis server, specify the host directly.
+
+```php
+public array $redis = [
+    'host'       => 'redis.internal',
+    'port'       => 6379,
+    'database'   => 1,
+    'prefix'     => 'myapp:session:',
+    'persistent' => false,
+];
+```
+
+For automatic primary discovery, configure [Redis Sentinel](caching.md#redis-sentinel).
+The session driver uses PhpRedis and has its own settings, independent of the cache handler.
+
+```php
+public array $redis = [
+    'username' => 'session-user',
+    'password' => 'redis-password',
+    'database' => 1,
+    'timeout'  => 2.0,
+    'sentinel' => [
+        'service'  => 'mymaster',
+        'hosts'    => ['sentinel1:26379', 'sentinel2:26379'],
+        'username' => 'sentinel-user',
+        'password' => 'sentinel-password',
+        'timeout'  => 1.0,
+    ],
+];
+```
+
+Sessions and locks use the verified primary. If no Sentinel can identify a usable primary,
+the session handler logs the failure and returns `false` from `open()`.
+An interrupted session write is never replayed on a different server.
 
 ### MemcachedHandler Driver
 

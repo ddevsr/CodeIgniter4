@@ -18,6 +18,7 @@ use CodeIgniter\Cache\LockStoreProviderInterface;
 use CodeIgniter\Cache\LockStores\RedisLockStore;
 use CodeIgniter\Exceptions\CriticalError;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Redis\PhpRedisConnection;
 use Config\Cache;
 use Override;
 use Redis;
@@ -59,9 +60,11 @@ class RedisHandler extends BaseHandler implements LockStoreProviderInterface
      *
      * @var array{
      *   host: string,
+     *   username?: string|null,
+     *   sentinel?: array<string, mixed>,
      *   password: string|null,
      *   port: int,
-     *   timeout: int,
+     *   timeout: float|int,
      *   persistent: bool,
      *   database: int,
      * }
@@ -98,6 +101,13 @@ class RedisHandler extends BaseHandler implements LockStoreProviderInterface
     public function initialize(): void
     {
         $config = $this->config;
+
+        if (array_key_exists('sentinel', $config) || isset($config['username'])) {
+            $this->lockStore = null;
+            $this->redis     = PhpRedisConnection::connect($config);
+
+            return;
+        }
 
         $this->redis     = new Redis();
         $this->lockStore = null;
@@ -352,6 +362,10 @@ class RedisHandler extends BaseHandler implements LockStoreProviderInterface
         }
 
         try {
+            if (isset($this->config['sentinel'])) {
+                return PhpRedisConnection::isCurrent($this->redis, $this->config['sentinel']);
+            }
+
             $result = $this->redis->ping();
 
             return in_array($result, [true, '+PONG'], true);

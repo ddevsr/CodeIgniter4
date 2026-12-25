@@ -31,7 +31,7 @@ final class SentinelResolver
      *
      * @template T of Client|Redis
      *
-     * @param array<string, mixed> $config
+     * @param array<string, mixed>                    $config
      * @param callable(array<string, mixed>, bool): T $connect
      *
      * @return T
@@ -66,7 +66,7 @@ final class SentinelResolver
      * A promoted replica may be published before the former primary is demoted.
      * A null result means the server still reports primary but Sentinel could not verify its address.
      *
-     * @param array<string, mixed> $sentinel
+     * @param array<string, mixed>                                 $sentinel
      * @param callable(array<string, mixed>, bool): (Client|Redis) $connect
      */
     public static function isCurrent(Client|Redis $client, #[SensitiveParameter] array $sentinel, callable $connect): ?bool
@@ -121,7 +121,7 @@ final class SentinelResolver
     private static function addresses(#[SensitiveParameter] mixed $sentinel, callable $connect): Generator
     {
         if (! is_array($sentinel) || ! is_string($sentinel['service'] ?? null) || trim($sentinel['service']) === ''
-            || ! is_array($sentinel['hosts'] ?? null) || $sentinel['hosts'] === []) {
+                                  || ! is_array($sentinel['hosts'] ?? null) || $sentinel['hosts'] === []) {
             throw new InvalidArgumentException('Redis Sentinel requires a service name and a non-empty list of hosts.');
         }
 
@@ -137,7 +137,7 @@ final class SentinelResolver
 
         foreach ($sentinel['hosts'] as $endpoint) {
             if (! is_string($endpoint) || ! preg_match('/^(\[[0-9a-f:]+\]|[a-z0-9._-]+):([0-9]{1,5})$/iD', $endpoint, $matches)
-                || ! self::validAddress([$matches[1], $matches[2]])) {
+                                       || ! self::validAddress([$matches[1], $matches[2]])) {
                 throw new InvalidArgumentException('Redis Sentinel hosts must use host:port format.');
             }
 
